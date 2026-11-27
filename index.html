@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="uz"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Test platformasi</title>
+<style>
+:root{--bg:#f4f6fb;--card:#fff;--tx:#1b2333;--mu:#6b7488;--bd:#e1e5ee;--pr:#3b5bdb;--gr:#2f9e44;--bl:#1971c2;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#12151c;--card:#1c212c;--tx:#eef1f7;--mu:#9aa3b8;--bd:#2c3342}}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--tx);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;background:var(--card);border-bottom:1px solid var(--bd)}
+header h1{font-size:18px;margin:0}
+.wrap{display:grid;grid-template-columns:1fr 320px;gap:16px;padding:16px;max-width:1200px;margin:auto}
+@media(max-width:860px){.wrap{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 10px}
+input,textarea,select{width:100%;padding:10px;border:1px solid var(--bd);border-radius:9px;background:var(--bg);color:var(--tx);font:inherit;margin:4px 0 8px}
+button{background:var(--pr);color:#fff;border:0;border-radius:9px;padding:9px 14px;font:inherit;cursor:pointer}
+button.s{background:var(--bd);color:var(--tx)}button.d{background:#e03131}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--bd)}
+.mu{color:var(--mu);font-size:13px}
+.opt{display:block;width:100%;text-align:left;background:var(--bg);color:var(--tx);border:1px solid var(--bd);margin:6px 0}
+.opt.sel{border-color:var(--pr);outline:2px solid var(--pr)}
+.tabs{display:flex;gap:6px;margin-bottom:12px}.tabs button{background:var(--bd);color:var(--tx)}.tabs button.on{background:var(--pr);color:#fff}
+.lb{position:sticky;top:10px;align-self:start}
+.rk{display:flex;align-items:center;gap:10px;padding:9px 10px;border-radius:10px;margin-bottom:6px;background:var(--bg)}
+.rk.g{background:var(--gr);color:#fff}.rk.b{background:var(--bl);color:#fff}
+.rk .n{font-weight:700;width:22px}.rk .nm{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cup{display:inline-block;font-size:24px;animation:spin 2.4s linear infinite;filter:drop-shadow(0 0 6px gold)}
+@keyframes spin{to{transform:rotateY(360deg)}}
+.live{display:inline-block;width:8px;height:8px;border-radius:50%;background:#2f9e44;margin-right:6px;animation:p 1.2s infinite}
+@keyframes p{50%{opacity:.25}}
+.note{background:#fff3bf;color:#5c4b00;padding:8px 12px;font-size:13px;display:none}
+code{background:var(--bg);padding:2px 6px;border-radius:5px}
+</style></head><body>
+<div class="note" id="note">⚠️ Firebase'ga ulanib bo'lmadi yoki qoidalar ruxsat bermadi. Internetni, Authentication va Rules sozlamalarini tekshiring.</div>
+<header><h1>📝 Test platformasi</h1><div><span id="who" class="mu"></span> <button class="s" id="out" style="display:none" onclick="logout()">Chiqish</button></div></header>
+<div class="wrap">
+<main id="main"></main>
+<aside class="lb card"><h2><span class="live"></span>Umumiy natijalar (onlayn)</h2><div id="lb"></div></aside>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const ADMIN_EMAIL="admin@sinf.uz"; // Firebase Authentication'da yaratgan admin emailingiz
+let S={students:[],tests:[],results:[]},me=null,tab="students",quiz=null,authUser=null,studentsLoaded=false,loginErr="",unsubs=[];
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+/* ---- Firebase: Realtime Database + Authentication ---- */
+async function save(c,id,data){try{await FB.set(c,id,data)}catch(e){alert("Saqlashda xato: "+e.message)}}
+async function del(c,id){try{await FB.del(c,id)}catch(e){alert("O'chirishda xato: "+e.message)}}
+function init(){
+ render();
+ const go=()=>FB.onAuth(u=>{
+  unsubs.forEach(f=>f());unsubs=[];authUser=u;studentsLoaded=false;S={students:[],tests:[],results:[]};
+  if(u)["students","tests","results"].forEach(n=>unsubs.push(FB.on(n,list=>{S[n]=list;if(n=="students")studentsLoaded=true;render()})));
+  render();
+ });
+ addEventListener("fberror",()=>{$("note").style.display="block"});
+ if(window.FB)go();else addEventListener("fbready",go);
+ setTimeout(()=>{if(!window.FB)$("note").style.display="block"},8000);
+}
+function resolveMe(){
+ if(!authUser){me=null;return}
+ if(authUser.email===ADMIN_EMAIL){me={role:"admin",name:"Admin"};return}
+ const s=S.students.find(x=>x.id===authUser.uid);
+ me=s?{role:"student",id:s.id,name:s.name,cls:s.cls||""}:null;
+ if(!s&&studentsLoaded){loginErr="Bu hisob o'chirilgan yoki topilmadi";FB.signOut()}
+}
+
+/* ---- Yordamchi ---- */
+function translit(n){return n.toLowerCase().replace(/o['`‘’ʻ]/g,"o").replace(/g['`‘’ʻ]/g,"g").replace(/sh/g,"sh").replace(/[^a-z0-9]/g,"")||"oquvchi"}
+function genLogin(name,used){let l;do{l=translit(name)+String(Math.floor(Math.random()*900)+100)}while((used&&used.has(l))||S.students.some(s=>s.login===l));if(used)used.add(l);return l}
+function totals(){
+ const m={};S.results.forEach(r=>{(m[r.sid]=m[r.sid]||{name:r.name,cls:r.cls,sc:0,tot:0,t:0});m[r.sid].sc+=r.score;m[r.sid].tot+=r.total;m[r.sid].t=Math.max(m[r.sid].t,r.t||0)});
+ return Object.values(m).sort((a,b)=>b.sc-a.sc||(b.sc/b.tot)-(a.sc/a.tot)||a.t-b.t);
+}
+async function login(){
+ const l=$("l").value.trim(),p=$("p").value;if(!l||!p)return;
+ loginErr="";$("err").textContent="";
+ try{await FB.signIn(l.includes("@")?l:l.toLowerCase()+"@sinf.local",p)}
+ catch(e){$("err").textContent="Login yoki parol noto'g'ri"}
+}
+function logout(){quiz=null;FB.signOut()}
+
+/* ---- Admin ---- */
+async function makeStudent(name,cls,used){
+ for(let k=0;k<6;k++){
+  const login=genLogin(name,used);
+  try{const uid=await FB.createUser(login+"@sinf.local","12345678");await save("students",uid,{name,cls,login});return}
+  catch(e){if(!(e.code||"").includes("email-already-in-use"))throw e}
+ }
+ throw Error("Login yaratib bo'lmadi")
+}
+async function addStudent(){
+ const n=$("sn").value.trim();if(!n)return;
+ try{await makeStudent(n,$("sc").value.trim(),new Set());$("sn").value=""}catch(e){alert("Xato: "+e.message)}
+}
+async function readBuf(f){return await f.arrayBuffer()}
+function parseQ(txt){const qs=[];let c=null;
+ for(let ln of txt.split(/\r?\n/)){ln=ln.trim();if(!ln)continue;
+  if(ln[0]=="#"){c={q:ln.slice(1).trim(),o:[],a:-1};qs.push(c)}
+  else if(c&&(ln[0]=="+"||ln[0]=="-")){c.o.push(ln.slice(1).trim());if(ln[0]=="+"&&c.a<0)c.a=c.o.length-1}
+  else if(c&&!c.o.length)c.q+=" "+ln}
+ return qs.filter(q=>q.o.length>=2&&q.a>=0).map(q=>({q:q.q,o:q.o,a:q.a}))}
+async function importTests(inp){
+ const f=inp.files[0];if(!f)return;
+ try{let txt;const ext=f.name.split(".").pop().toLowerCase();
+  if(ext=="docx"){if(!window.mammoth)throw Error("docx kutubxonasi yuklanmadi");txt=(await mammoth.extractRawText({arrayBuffer:await readBuf(f)})).value}
+  else txt=await f.text();
+  const qs=parseQ(txt);if(!qs.length){alert("Savollar topilmadi. Format: #Savol, +to'g'ri, -noto'g'ri");return}
+  const title=($("tt")&&$("tt").value.trim())||f.name.replace(/\.[^.]+$/,"");
+  await save("tests","t"+Date.now(),{title,qs});alert(qs.length+" ta savol import qilindi: "+title)
+ }catch(e){alert("Xato: "+e.message)}
+ inp.value=""}
+async function importStudents(inp){
+ const f=inp.files[0];if(!f)return;
+ try{if(!window.XLSX)throw Error("Excel kutubxonasi yuklanmadi");
+  const wb=XLSX.read(await readBuf(f)),rows=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1});
+  const used=new Set(),list=[];
+  for(const r of rows){let c,n;
+   if(r.length>=2){c=r[0];n=r[1]}else if(r.length==1&&String(r[0]).includes("|")){[c,n]=String(r[0]).split("|")}else continue;
+   c=String(c==null?"":c).trim();n=String(n==null?"":n).trim();
+   if(!n||/^sinf/i.test(c)&&/^(ism|o.quvchi|f\.?i)/i.test(n))continue;list.push([c,n])}
+  if(!list.length){alert("Qatorlar topilmadi. 1-ustun: sinf, 2-ustun: ism familya");return}
+  for(const [c,n] of list)await makeStudent(n,c,used);
+  alert(list.length+" ta o'quvchi import qilindi")
+ }catch(e){alert("Xato: "+e.message)}
+ inp.value=""}
+function addTest(){
+ const title=$("tt").value.trim(),lines=$("tq").value.split("\n").map(x=>x.trim()).filter(Boolean);
+ const qs=[];
+ for(const ln of lines){const p=ln.split("|").map(x=>x.trim());
+  const a=parseInt(p[p.length-1]);if(p.length<4||!(a>=1&&a<=p.length-2)){alert("Format xato:\n"+ln);return}
+  qs.push({q:p[0],o:p.slice(1,-1),a:a-1})}
+ if(!title||!qs.length){alert("Nom va savollarni kiriting");return}
+ save("tests","t"+Date.now(),{title,qs});$("tt").value="";$("tq").value="";
+}
+function adminView(){
+ const st=S.students.map(s=>`<div class="row"><div><b>${esc(s.name)}</b>${s.cls?` <span class="mu">(${esc(s.cls)})</span>`:""}<div class="mu">Login: <code>${esc(s.login)}</code> Parol: <code>12345678</code></div></div><button class="d" onclick="del('students','${s.id}')">O'chirish</button></div>`).join("")||'<div class="mu">O\'quvchi yo\'q</div>';
+ const ts=S.tests.map(t=>`<div class="row"><div><b>${esc(t.title)}</b><div class="mu">${t.qs.length} ta savol</div></div><button class="d" onclick="del('tests','${t.id}')">O'chirish</button></div>`).join("")||'<div class="mu">Test yo\'q</div>';
+ return `<div class="tabs"><button class="${tab=="students"?"on":""}" onclick="tab='students';render()">O'quvchilar</button><button class="${tab=="tests"?"on":""}" onclick="tab='tests';render()">Testlar</button></div>`+
+ (tab=="students"?`<div class="card"><h2>O'quvchi qo'shish</h2><input id="sc" placeholder="Sinf (masalan 9-A)"><input id="sn" placeholder="Ism familiya"><button onclick="addStudent()">🔑 Login va parol yaratish</button><p class="mu">Login = ism + 3 ta tasodifiy raqam, parol hammaga: 12345678</p></div><div class="card"><h2>Excel'dan import</h2><p class="mu">.xlsx fayl: 1-ustun — sinf, 2-ustun — ism familya (1-qator sarlavha bo'lsa o'tkazib yuboriladi).</p><input type="file" accept=".xlsx,.xls,.csv" onchange="importStudents(this)"></div><div class="card"><h2>Ro'yxat (${S.students.length})</h2>${st}</div>`
+ :`<div class="card"><h2>Yangi test</h2><input id="tt" placeholder="Test nomi"><textarea id="tq" rows="6" placeholder="Har qatorda bitta savol:&#10;Savol | variant1 | variant2 | variant3 | to'g'ri javob raqami&#10;2+2 nechi? | 3 | 4 | 5 | 2"></textarea><button onclick="addTest()">Testni saqlash</button></div><div class="card"><h2>Fayldan import (.txt, .docx)</h2><p class="mu">Savol <code>#</code> bilan, to'g'ri variant <code>+</code> bilan, noto'g'ri variantlar <code>-</code> bilan boshlanadi:<br><code>#2+2 nechi?</code> <code>-3</code> <code>+4</code> <code>-5</code><br>Test nomi: yuqoridagi "Test nomi" maydoni, bo'sh bo'lsa fayl nomi.</p><input type="file" accept=".txt,.docx" onchange="importTests(this)"></div><div class="card"><h2>Testlar (${S.tests.length})</h2>${ts}</div>`);
+}
+
+/* ---- O'quvchi ---- */
+function startQuiz(id){const t=S.tests.find(t=>t.id===id);quiz={t,i:0,ans:[],done:false}; render()}
+function pick(k){quiz.ans[quiz.i]=k;render()}
+function nav(d){quiz.i+=d;render()}
+function finish(){
+ const score=quiz.t.qs.reduce((s,q,i)=>s+(quiz.ans[i]===q.a?1:0),0);
+ quiz.done=true;quiz.score=score;
+ save("results",me.id+"_"+quiz.t.id,{sid:me.id,name:me.name,cls:me.cls||"",tid:quiz.t.id,testTitle:quiz.t.title,score,total:quiz.t.qs.length,t:Date.now()});render();
+}
+function studentView(){
+ if(quiz){
+  if(quiz.done)return `<div class="card"><h2>${esc(quiz.t.title)}</h2><p style="font-size:22px">Natija: <b>${quiz.score} / ${quiz.t.qs.length}</b></p><button onclick="quiz=null;render()">Testlarga qaytish</button></div>`;
+  const q=quiz.t.qs[quiz.i],last=quiz.i==quiz.t.qs.length-1;
+  return `<div class="card"><div class="mu">${esc(quiz.t.title)} — ${quiz.i+1}/${quiz.t.qs.length}</div><h2>${esc(q.q)}</h2>${q.o.map((o,k)=>`<button class="opt ${quiz.ans[quiz.i]===k?"sel":""}" onclick="pick(${k})">${esc(o)}</button>`).join("")}
+  <div style="display:flex;gap:8px;margin-top:10px">${quiz.i>0?`<button class="s" onclick="nav(-1)">Orqaga</button>`:""}${last?`<button onclick="finish()">Yakunlash</button>`:`<button onclick="nav(1)">Keyingi</button>`}</div></div>`;
+ }
+ const my=S.results.filter(r=>r.sid===me.id);
+ return `<div class="card"><h2>Mavjud testlar</h2>${S.tests.map(t=>{const r=my.find(r=>r.tid===t.id);return `<div class="row"><div><b>${esc(t.title)}</b><div class="mu">${t.qs.length} ta savol${r?` · natijangiz: ${r.score}/${r.total}`:""}</div></div>${r?'<span class="mu">Topshirilgan ✔</span>':`<button onclick="startQuiz('${t.id}')">Boshlash</button>`}</div>`}).join("")||'<div class="mu">Hozircha test yo\'q</div>'}</div>`;
+}
+
+/* ---- Render ---- */
+function renderLB(){
+ if(!me){$("lb").innerHTML='<div class="mu">Natijalar kirgandan keyin ko\'rinadi</div>';return}
+ const L=totals();
+ $("lb").innerHTML=L.length?L.map((r,i)=>`<div class="rk ${i==0?"b":i<5?"g":""}"><span class="n">${i+1}</span><span class="nm">${esc(r.name)}${r.cls?" · "+esc(r.cls):""}</span><b>${r.sc}/${r.tot}</b>${i==0?'<span class="cup">🏆</span>':""}</div>`).join(""):'<div class="mu">Hali natija yo\'q</div>';
+}
+function render(){
+ resolveMe();renderLB();
+ $("who").textContent=me?me.name:"";$("out").style.display=me?"":"none";
+ const m=$("main");
+ if(quiz&&!quiz.done&&document.activeElement&&document.activeElement.tagName=="INPUT")return;
+ if(!me&&authUser){m.innerHTML='<div class="card">Yuklanmoqda...</div>';return}
+ if(!me){m.innerHTML=`<div class="card"><h2>Kirish</h2><input id="l" placeholder="Login" autocomplete="username"><input id="p" type="password" placeholder="Parol" autocomplete="current-password" onkeydown="if(event.key=='Enter')login()"><div id="err" style="color:#e03131;font-size:13px">${esc(loginErr)}</div><button onclick="login()">Kirish</button><p class="mu">Admin email va parol bilan kiradi. O'quvchilar admin bergan login va parol bilan kiradi.</p></div>`;return}
+ const a=document.activeElement,id=a&&a.id,v=a&&a.value;
+ m.innerHTML=me.role=="admin"?adminView():studentView();
+ if(id&&$(id)&&v!=null){$(id).value=v;$(id).focus()}
+}
+init();
+</script><script type="module">
+import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import {getDatabase,ref,set,remove,onValue} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {getAuth,signInWithEmailAndPassword,createUserWithEmailAndPassword,signOut,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+const firebaseConfig={
+  apiKey:"AIzaSyBa9rs0Nh-Xeraz2jkyIk4ZUAE5O5_Xyxo",
+  authDomain:"sinf-9e1f9.firebaseapp.com",
+  projectId:"sinf-9e1f9",
+  storageBucket:"sinf-9e1f9.firebasestorage.app",
+  messagingSenderId:"445357196937",
+  appId:"1:445357196937:web:1af0871a0ed3e8d949e858"
+  // Agar Realtime Database AQSH hududida bo'lmasa, shu yerga qo'shing:
+  // ,databaseURL:"https://sinf-9e1f9-default-rtdb.<hudud>.firebasedatabase.app"
+};
+try{
+ const app=initializeApp(firebaseConfig),db=getDatabase(app),auth=getAuth(app);
+ const auth2=getAuth(initializeApp(firebaseConfig,"second")); // admin chiqib ketmasligi uchun
+ window.FB={
+  on:(c,cb)=>onValue(ref(db,c),s=>{const v=s.val()||{};cb(Object.entries(v).map(([id,d])=>({id,...d})))},e=>{console.error(e);dispatchEvent(new Event("fberror"))}),
+  set:(c,id,d)=>set(ref(db,c+"/"+id),d),
+  del:(c,id)=>remove(ref(db,c+"/"+id)),
+  signIn:(e,p)=>signInWithEmailAndPassword(auth,e,p),
+  signOut:()=>signOut(auth),
+  onAuth:cb=>onAuthStateChanged(auth,cb),
+  createUser:async(e,p)=>{const r=await createUserWithEmailAndPassword(auth2,e,p);await signOut(auth2);return r.user.uid}
+ };
+ dispatchEvent(new Event("fbready"));
+}catch(e){console.error(e);dispatchEvent(new Event("fberror"))}
+</script>
+</body></html>
